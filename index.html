@@ -341,7 +341,7 @@
   <header>
     <div class="brand">
       <h1>📺 IPTV Плеер (LoganetTV)</h1>
-      <span class="build-ver" id="buildVersion" title="Версия сборки кода">20261215-1927</span>
+      <span class="build-ver" id="buildVersion" title="Версия сборки кода">20261215-1945</span>
       <span class="brand-badge">DenisMF</span>
     </div>
     <div class="header-actions">
@@ -359,7 +359,7 @@
   </header>
   <div class="main">
     <div class="player-area" id="playerArea">
-      <div class="status-bar" id="statusBar">Загрузка плейлиста...</div>
+      <div class="status-bar" id="statusBar">Загрузка плейлиста IPTV Плеер (LoganetTV)...</div>
       <video id="video" controls autoplay playsinline></video>
     </div>
     <div class="sidebar" id="channelList"></div>
@@ -367,10 +367,10 @@
   <div class="modal-backdrop" id="legalModal" role="dialog" aria-modal="true" aria-labelledby="legalTitle">
     <div class="modal-card">
       <div class="modal-header">
-        <h2 id="legalTitle">Правовая информация</h2>
+        <h2 id="legalTitle">Правовая информация • IPTV Плеер (LoganetTV)</h2>
         <button id="closeLegalBtn" class="modal-close" aria-label="Закрыть">✕</button>
       </div>
-      <p>Плейлист носит информационный и ознакомительный характер и представляет собой список ссылок на внешние потоки.</p>
+      <p>Плейлист IPTV Плеер (LoganetTV) носит информационный и ознакомительный характер и представляет собой список ссылок на внешние потоки.</p>
       <ul>
         <li>Автор не размещает, не хранит и не транслирует контент на собственных серверах — все потоки находятся на сторонних ресурсах.</li>
         <li>Ссылки собраны из публично доступных источников без взлома и вмешательства в работу серверов.</li>
@@ -380,10 +380,11 @@
     </div>
   </div>
   <script>
-    const BUILD_VERSION = '20261215-1927';
+    const BUILD_VERSION = '20261215-1945';
+    const PLAYER_TITLE = 'IPTV Плеер (LoganetTV)';
     const PLAYLIST_URL = 'https://loganettv.github.io/playlists/all.m3u';
     const PICON_TEMPLATE = 'https://abc.doas.top/picons/{id}.png';
-    const FAVORITES_KEY = 'denismf_iptv_favorites_v1';
+    const FAVORITES_KEY = 'denismf_iptv_loganet_favorites_v1';
     const STATUS_AUTOHIDE_MS = 3000;
 
     let rawPlaylistText = '';
@@ -395,6 +396,7 @@
     let shakaPlayer = null;
     let currentChannel = null;
     let statusTimer = null;
+    let playSessionId = 0;
 
     const buildVersionEl = document.getElementById('buildVersion');
     if (buildVersionEl) {
@@ -417,7 +419,7 @@
     const closeLegalBtn = document.getElementById('closeLegalBtn');
 
     function logDiag(channelName, payload) {
-      console.log(`[IPTV][Diag][${channelName}]`, payload);
+      console.log(`[${PLAYER_TITLE}][Diag][${channelName}]`, payload);
     }
 
     function showStatus(text) {
@@ -476,7 +478,7 @@
     }
 
     async function loadPlaylist(isManual = false) {
-      showStatus(isManual ? 'Обновление плейлиста...' : 'Загрузка плейлиста...');
+      showStatus(isManual ? `Обновление ${PLAYER_TITLE}...` : `Загрузка ${PLAYER_TITLE}...`);
       try {
         const response = await fetch(`${PLAYLIST_URL}?t=${Date.now()}`);
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
@@ -486,18 +488,18 @@
         const dupes = findDuplicateUrls(channels);
         const timeStr = new Date().toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
         if (dupes.length > 0) {
-          console.warn('Найдены точные дубликаты URL в плейлисте:', dupes);
-          showStatus(`Каналов: ${channels.length} • Точных дублей: ${dupes.length} • ${timeStr}`);
+          console.warn(`[${PLAYER_TITLE}] Найдены точные дубликаты URL в плейлисте:`, dupes);
+          showStatus(`${PLAYER_TITLE} • Каналов: ${channels.length} • Точных дублей: ${dupes.length} • ${timeStr}`);
         } else {
-          showStatus(`Каналов: ${channels.length} • ${timeStr}`);
+          showStatus(`${PLAYER_TITLE} • Каналов: ${channels.length} • ${timeStr}`);
         }
 
         if (channels.length > 0 && !currentChannel) {
           const firstEl = channelList.querySelector('.channel-item');
-          await playChannel(channels[0], firstEl || null, { allowAutoplayMuteFallback: true });
+          playChannel(channels[0], firstEl || null, { allowAutoplayMuteFallback: true });
         }
       } catch (err) {
-        showStatus('Ошибка загрузки плейлиста: ' + err.message);
+        showStatus(`Ошибка загрузки ${PLAYER_TITLE}: ` + err.message);
       }
     }
 
@@ -609,21 +611,24 @@
       });
     }
 
-    async function destroyPlayers() {
+    function destroyPlayers() {
       if (hls) {
-        hls.destroy();
+        try { hls.destroy(); } catch {}
         hls = null;
       }
       if (tsPlayer) {
-        tsPlayer.pause();
-        tsPlayer.unload();
-        tsPlayer.detachMediaElement();
-        tsPlayer.destroy();
+        try {
+          tsPlayer.pause();
+          tsPlayer.unload();
+          tsPlayer.detachMediaElement();
+          tsPlayer.destroy();
+        } catch {}
         tsPlayer = null;
       }
       if (shakaPlayer) {
-        await shakaPlayer.destroy();
+        const oldShaka = shakaPlayer;
         shakaPlayer = null;
+        oldShaka.destroy().catch(() => {});
       }
       video.onerror = null;
       video.removeAttribute('src');
@@ -632,6 +637,9 @@
 
     async function playChannel(channel, element = null, options = {}) {
       const { allowAutoplayMuteFallback = false } = options;
+      const sessionId = ++playSessionId;
+      const isCurrentSession = () => sessionId === playSessionId;
+
       currentChannel = channel;
       externalPlayerBtn.disabled = false;
       copyBtn.disabled = false;
@@ -652,7 +660,7 @@
       const streamUrl = toHttps(channel.url);
       channel.url = streamUrl;
 
-      await destroyPlayers();
+      destroyPlayers();
       video.muted = false;
       video.onerror = null;
       showStatus(`▶ ${channel.name}`);
@@ -670,27 +678,32 @@
       const preferNativeHls =
         isHls && (/(^|\.)matchtv\.ru$/.test(host) || /(^|\.)webcaster\.pro$/.test(host));
 
-      const tryPlay = async (engine, isFallback = false) => {
+      const tryPlay = async (engine, label, isFallback = false) => {
+        if (!isCurrentSession()) return false;
         try {
           await video.play();
+          if (!isCurrentSession()) return false;
           logDiag(channel.name, {
             event: isFallback ? 'fallback-success' : 'play-success',
             streamType,
             engine,
+            label,
             url: streamUrl,
             muted: video.muted
           });
           showStatus(
             video.muted
-              ? `▶ ${channel.name} (звук выключен до клика)`
-              : `▶ ${channel.name}`
+              ? `▶ ${channel.name} • ${label} (звук выключен до клика)`
+              : `▶ ${channel.name} • ${label}`
           );
           return true;
         } catch (err) {
+          if (!isCurrentSession()) return false;
           logDiag(channel.name, {
             event: 'play-rejected',
             streamType,
             engine,
+            label,
             url: streamUrl,
             errorName: err?.name,
             errorMessage: err?.message
@@ -699,26 +712,29 @@
             video.muted = true;
             try {
               await video.play();
+              if (!isCurrentSession()) return false;
               logDiag(channel.name, {
                 event: 'autoplay-muted-fallback-success',
                 streamType,
                 engine,
+                label,
                 url: streamUrl
               });
-              showStatus(`▶ ${channel.name} (звук выключен до клика)`);
+              showStatus(`▶ ${channel.name} • ${label} (звук выключен до клика)`);
               return true;
             } catch (mutedErr) {
               logDiag(channel.name, {
                 event: 'autoplay-muted-fallback-failed',
                 streamType,
                 engine,
+                label,
                 url: streamUrl,
                 errorName: mutedErr?.name,
                 errorMessage: mutedErr?.message
               });
             }
           }
-          showStatus(`▶ ${channel.name} — нажмите Play, «▶ Внешний» или «↗️ Поток»`);
+          showStatus(`▶ ${channel.name} • ${label} — нажмите Play, «▶ Внешний» или «↗️ Поток»`);
           return false;
         }
       };
@@ -726,23 +742,29 @@
       if (isDash) {
         if (window.shaka && shaka.Player.isBrowserSupported()) {
           logDiag(channel.name, { event: 'engine-selected', streamType, engine: 'Shaka Player', url: streamUrl });
+          const player = new shaka.Player();
+          shakaPlayer = player;
           try {
-            shakaPlayer = new shaka.Player();
-            await shakaPlayer.attach(video);
+            await player.attach(video);
+            if (!isCurrentSession()) {
+              player.destroy().catch(() => {});
+              return;
+            }
 
-            shakaPlayer.configure({
+            player.configure({
               streaming: {
                 retryParameters: {
-                  maxAttempts: 3,
-                  baseDelay: 500,
-                  backoffFactor: 2,
-                  fuzzFactor: 0.5,
-                  timeout: 30000
+                  maxAttempts: 2,
+                  baseDelay: 300,
+                  backoffFactor: 1.5,
+                  fuzzFactor: 0.3,
+                  timeout: 8000
                 }
               }
             });
 
-            shakaPlayer.addEventListener('error', (event) => {
+            player.addEventListener('error', (event) => {
+              if (!isCurrentSession()) return;
               const err = event.detail;
               logDiag(channel.name, {
                 event: 'cdn-or-player-error',
@@ -757,10 +779,12 @@
               });
             });
 
-            await shakaPlayer.load(streamUrl);
-            await tryPlay('Shaka Player');
+            await player.load(streamUrl);
+            if (!isCurrentSession()) return;
+            await tryPlay('Shaka Player', 'DASH / Shaka');
             return;
           } catch (err) {
+            if (!isCurrentSession()) return;
             logDiag(channel.name, {
               event: 'engine-error-fallback',
               streamType,
@@ -770,10 +794,11 @@
               code: err?.code,
               message: err?.message
             });
-            await shakaPlayer?.destroy().catch(() => {});
-            shakaPlayer = null;
+            if (shakaPlayer === player) shakaPlayer = null;
+            player.destroy().catch(() => {});
 
             video.onerror = () => {
+              if (!isCurrentSession()) return;
               logDiag(channel.name, {
                 event: 'fallback-failed',
                 streamType,
@@ -782,11 +807,11 @@
                 mediaErrorCode: video.error?.code,
                 mediaErrorMessage: video.error?.message
               });
-              showStatus('Поток недоступен — попробуйте «↗️ Поток» или «▶ Внешний»');
+              showStatus(`▶ ${channel.name} • DASH недоступен — «↗️ Поток» или «▶ Внешний»`);
             };
             video.src = streamUrl;
             video.load();
-            await tryPlay('Native <video>', true);
+            await tryPlay('Native <video>', 'DASH / Нативный', true);
             return;
           }
         }
@@ -797,7 +822,7 @@
           engine: 'Shaka Player',
           url: streamUrl
         });
-        showStatus('Поток недоступен — попробуйте «↗️ Поток» или внешний плеер');
+        showStatus(`▶ ${channel.name} • DASH — «↗️ Поток» или внешний плеер`);
         return;
       }
 
@@ -805,8 +830,8 @@
         logDiag(channel.name, { event: 'engine-selected', streamType, engine: 'Native HLS', url: streamUrl });
         let nativeFailed = false;
 
-        video.onerror = async () => {
-          if (nativeFailed) return;
+        video.onerror = () => {
+          if (!isCurrentSession() || nativeFailed) return;
           nativeFailed = true;
           logDiag(channel.name, {
             event: 'engine-error-fallback',
@@ -832,10 +857,12 @@
             });
             hls.loadSource(streamUrl);
             hls.attachMedia(video);
-            hls.on(Hls.Events.MANIFEST_PARSED, async () => {
-              await tryPlay('HLS.js', true);
+            hls.on(Hls.Events.MANIFEST_PARSED, () => {
+              if (!isCurrentSession()) return;
+              tryPlay('HLS.js', 'HLS.js (резерв)', true);
             });
             hls.on(Hls.Events.ERROR, (event, data) => {
+              if (!isCurrentSession()) return;
               logDiag(channel.name, {
                 event: data.fatal ? 'fallback-fatal-error' : 'cdn-or-player-error',
                 streamType,
@@ -848,18 +875,18 @@
                 fatal: data.fatal
               });
               if (data.fatal) {
-                showStatus('Поток недоступен — попробуйте «↗️ Поток» или «▶ Внешний»');
+                showStatus(`▶ ${channel.name} • HLS недоступен — «↗️ Поток» или «▶ Внешний»`);
               }
             });
           } else {
             logDiag(channel.name, { event: 'fallback-failed', streamType, engine: 'HLS.js', url: streamUrl });
-            showStatus('Поток недоступен — попробуйте «↗️ Поток» или внешний плеер');
+            showStatus(`▶ ${channel.name} • HLS недоступен — «↗️ Поток» или внешний плеер`);
           }
         };
 
         video.src = streamUrl;
         video.load();
-        await tryPlay('Native HLS');
+        await tryPlay('Native HLS', 'Нативный HLS');
         return;
       }
 
@@ -876,9 +903,10 @@
           });
           tsPlayer.attachMediaElement(video);
           tsPlayer.load();
-          await tryPlay('mpegts.js');
+          await tryPlay('mpegts.js', 'MPEG-TS');
 
-          tsPlayer.on(mpegts.Events.ERROR, async (type, detail, info) => {
+          tsPlayer.on(mpegts.Events.ERROR, (type, detail, info) => {
+            if (!isCurrentSession()) return;
             logDiag(channel.name, {
               event: 'engine-error-fallback',
               streamType,
@@ -890,17 +918,17 @@
               info
             });
             if (tsPlayer) {
-              tsPlayer.destroy();
+              try { tsPlayer.destroy(); } catch {}
               tsPlayer = null;
             }
             video.src = streamUrl;
-            await tryPlay('Native <video>', true);
+            tryPlay('Native <video>', 'Нативный', true);
           });
           return;
         }
         logDiag(channel.name, { event: 'engine-selected', streamType, engine: 'Native <video>', url: streamUrl });
         video.src = streamUrl;
-        await tryPlay('Native <video>');
+        await tryPlay('Native <video>', 'Нативный');
         return;
       }
 
@@ -909,16 +937,18 @@
         hls = new Hls({
           enableWorker: true,
           lowLatencyMode: true,
-          manifestLoadingMaxRetry: 3,
-          levelLoadingMaxRetry: 3,
-          fragLoadingMaxRetry: 3
+          manifestLoadingMaxRetry: 2,
+          levelLoadingMaxRetry: 2,
+          fragLoadingMaxRetry: 2
         });
         hls.loadSource(streamUrl);
         hls.attachMedia(video);
-        hls.on(Hls.Events.MANIFEST_PARSED, async () => {
-          await tryPlay('HLS.js');
+        hls.on(Hls.Events.MANIFEST_PARSED, () => {
+          if (!isCurrentSession()) return;
+          tryPlay('HLS.js', 'HLS');
         });
-        hls.on(Hls.Events.ERROR, async (event, data) => {
+        hls.on(Hls.Events.ERROR, (event, data) => {
+          if (!isCurrentSession()) return;
           logDiag(channel.name, {
             event: data.fatal ? 'engine-error-fallback' : 'cdn-or-player-error',
             streamType,
@@ -932,17 +962,17 @@
           });
           if (data.fatal) {
             if (hls) {
-              hls.destroy();
+              try { hls.destroy(); } catch {}
               hls = null;
             }
             video.src = streamUrl;
-            await tryPlay('Native <video>', true);
+            tryPlay('Native <video>', 'Нативный', true);
           }
         });
       } else {
         logDiag(channel.name, { event: 'engine-selected', streamType, engine: 'Native <video>', url: streamUrl });
         video.src = streamUrl;
-        await tryPlay('Native <video>');
+        await tryPlay('Native <video>', 'Нативный');
       }
     }
 
@@ -971,12 +1001,12 @@
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
         a.href = url;
-        a.download = 'iptvrch.m3u';
+        a.download = 'loganettv-all.m3u';
         document.body.appendChild(a);
         a.click();
         a.remove();
         setTimeout(() => URL.revokeObjectURL(url), 1000);
-        showStatus('⬇ Плейлист iptvrch.m3u скачан');
+        showStatus(`⬇ Плейлист loganettv-all.m3u скачан (${PLAYER_TITLE})`);
       } catch (err) {
         showStatus('Ошибка скачивания: ' + err.message);
       }
